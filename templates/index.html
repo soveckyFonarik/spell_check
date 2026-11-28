@@ -13,6 +13,7 @@
     </p>
 
     <form action="{{ url_for('check') }}" method="post" enctype="multipart/form-data" class="card p-4 shadow-sm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="mb-3">
         <label for="document" class="form-label">Документ (.docx)</label>
         <input type="file" class="form-control" id="document" name="document" accept=".docx" required>

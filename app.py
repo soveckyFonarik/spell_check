@@ -2,7 +2,7 @@ import os
 import json
 from datetime import datetime
 
-from flask import Response, Flask, render_template, request, redirect, url_for, flash
+from flask import Response, Flask, render_template, request, redirect, url_for, flash, send_file
 from werkzeug.utils import secure_filename
 from sqlalchemy import event
 from flask_wtf.csrf import CSRFProtect
@@ -11,6 +11,7 @@ from config import Config
 from models import db, CheckReport, Catalog, CatalogValue, Organization
 from services.parser import parse_docx
 from services.checker import run_check
+from services.docx_export import save_corrected_docx
 from init_db import warm_up
 from forms import CatalogForm, CatalogValueForm
 
@@ -37,6 +38,7 @@ def build_paragraph_chunks(paragraphs, tokens):
     result = []
     ti = 0
     offset = 0
+    has_content = False
     for ptext, style in paragraphs:
         pstart = offset
         pend = offset + len(ptext)
@@ -63,7 +65,10 @@ def build_paragraph_chunks(paragraphs, tokens):
             ti += 1
         if cursor < len(ptext):
             chunks.append({"type": "text", "value": ptext[cursor:]})
-        result.append({"style": style, "chunks": chunks})
+        if ptext.strip():
+            has_content = True
+        if has_content:
+            result.append({"style": style, "chunks": chunks})
         offset = pend + 1
     return result
 
@@ -163,6 +168,59 @@ def download_result(report_id: int):
         json_str,
         mimetype="application/json",
         headers={"Content-Disposition": f"attachment; filename={base}_report.json"},
+    )
+
+
+@app.route("/download_corrected_docx/<int:report_id>", methods=["POST"])
+def download_corrected_docx(report_id: int):
+    report = db.session.get(CheckReport, report_id)
+    if report is None:
+        flash("Отчёт не найден", "danger")
+        return redirect(url_for("index"))
+
+    source_path = os.path.join(app.config["UPLOAD_FOLDER"], report.filename)
+    if not os.path.isfile(source_path):
+        flash("Исходный DOCX-файл не найден", "danger")
+        return redirect(url_for("index"))
+
+    raw_fixes = request.form.get("fixes")
+    if raw_fixes is None:
+        payload = request.get_json(silent=True)
+        raw_fixes = payload.get("fixes") if isinstance(payload, dict) else None
+
+    try:
+        fixes_data = json.loads(raw_fixes) if isinstance(raw_fixes, str) else raw_fixes
+    except (TypeError, json.JSONDecodeError):
+        fixes_data = None
+
+    fixes = []
+    if isinstance(fixes_data, dict):
+        for start, fix in fixes_data.items():
+            if isinstance(fix, dict):
+                fixes.append({
+                    "start": start,
+                    "stop": fix.get("stop"),
+                    "original": fix.get("original"),
+                    "correction": fix.get("correction"),
+                })
+    elif isinstance(fixes_data, list):
+        fixes = fixes_data
+
+    base = os.path.splitext(report.filename or "document")[0]
+    output_name = f"{base}_corrected.docx"
+    output_path = os.path.join(app.config["UPLOAD_FOLDER"], f".{report_id}_{secure_filename(output_name)}")
+
+    try:
+        save_corrected_docx(source_path, output_path, fixes)
+    except Exception as exc:
+        flash(f"Не удалось сохранить исправленный документ: {exc}", "danger")
+        return redirect(url_for("index"))
+
+    return send_file(
+        output_path,
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        as_attachment=True,
+        download_name=output_name,
     )
 
 

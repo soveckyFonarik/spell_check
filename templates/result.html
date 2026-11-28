@@ -7,8 +7,7 @@
     <div class="mt-4 mb-5 d-flex gap-2 align-items-center">
       <a href="{{ url_for('index') }}" class="btn btn-secondary">← Новая проверка</a>
       
-      <!-- НОВАЯ КНОПКА (пока без логики) -->
-      <button id="btn-download-docx" class="btn btn-success">📄 Скачать исправленный DOCX</button>
+      <button id="btn-download-docx" type="button" class="btn btn-success">📄 Скачать исправленный DOCX</button>
     </div>
 
     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -190,7 +189,12 @@
         
         // Сохраняем исправления в глобальную переменную для будущего экспорта
         window.__fixes = window.__fixes || {};
-        window.__fixes[parseInt(wrap2.dataset.start, 10)] = { original: original, correction: correction };
+        window.__fixes[parseInt(wrap2.dataset.start, 10)] = {
+          start: parseInt(wrap2.dataset.start, 10),
+          stop: parseInt(wrap2.dataset.stop, 10),
+          original: original,
+          correction: correction
+        };
         return;
       }
 
@@ -208,10 +212,26 @@
       if (e.key === 'Escape') closeAll();
     });
 
-    // --- ЗАГЛУШКА ДЛЯ КНОПКИ СКАЧИВАНИЯ (реализуем позже) ---
+    // Отправляем только принятые пользователем исправления на сервер.
     document.getElementById('btn-download-docx').addEventListener('click', function() {
-        console.log('Кнопка скачивания DOCX нажата. Исправления:', window.__fixes);
-        alert('Логика сохранения DOCX будет добавлена позже.');
+        var form = document.createElement('form');
+        form.method = 'POST';
+        form.action = '{{ url_for("download_corrected_docx", report_id=report_id) }}';
+
+        var csrf = document.createElement('input');
+        csrf.type = 'hidden';
+        csrf.name = 'csrf_token';
+        csrf.value = '{{ csrf_token() }}';
+        form.appendChild(csrf);
+
+        var fixes = document.createElement('input');
+        fixes.type = 'hidden';
+        fixes.name = 'fixes';
+        fixes.value = JSON.stringify(window.__fixes || {});
+        form.appendChild(fixes);
+
+        document.body.appendChild(form);
+        form.submit();
     });
 
   })();
