@@ -3,6 +3,10 @@
 <p><a href="{{ url_for('admin_index') }}">&larr; Все справочники</a></p>
 <h3>{{ catalog.name }}</h3>
 <p class="text-muted">{{ catalog.description or "" }}</p>
+{% if catalog.id == 1 %}
+<a class="btn btn-primary mb-3"
+    href="{{ url_for('catalog_value_edit', catalog_id=catalog.id) }}">Добавить сотрудника</a>
+{% endif %}
 
 {% with messages = get_flashed_messages(with_categories=true) %}
 {% for cat, msg in messages %}
@@ -33,6 +37,7 @@
     </form>
 </div>
 
+{% if catalog.id != 1 %}
 <form method="post" action="{{ url_for('catalog_value_edit', catalog_id=catalog.id) }}" class="mb-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="row g-2">
@@ -41,6 +46,7 @@
         <div class="col-md-2"><button class="btn btn-primary w-100">Добавить</button></div>
     </div>
 </form>
+{% endif %}
 
 <table class="table table-bordered">
     <thead>
@@ -48,6 +54,7 @@
             <th>ID</th>
             <th>Название</th>
             <th>Короткое</th>
+            {% if catalog.id == 1 %}<th>Должность и доступность</th>{% endif %}
             <!-- <th>Params</th> -->
             <th></th>
         </tr>
@@ -58,8 +65,20 @@
             <td>{{ v.id }}</td>
             <td>{{ v.name }}</td>
             <td>{{ v.short_name or "—" }}</td>
+            {% if catalog.id == 1 %}
+            {% set params = v.get_params() %}
+            <td>
+                <div>{{ params.get("post") or "Должность не указана" }}</div>
+                <small class="text-muted">
+                    Работа: {{ params.get("employment_start") or "не указано" }}
+                    — {{ params.get("employment_end") or "не указано" }}
+                </small>
+            </td>
+            {% endif %}
             <!-- <td><code>{{ v.params }}</code></td> -->
             <td>
+                <a class="btn btn-sm btn-outline-secondary mb-1"
+                    href="{{ url_for('catalog_value_edit', value_id=v.id) }}">Изменить</a>
                 <form method="post" action="{{ url_for('catalog_value_delete', value_id=v.id) }}"
                     onsubmit="return confirm('Удалить значение?');">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -69,7 +88,7 @@
         </tr>
         {% else %}
         <tr>
-            <td colspan="5" class="text-center">Значений нет</td>
+            <td colspan="{{ 5 if catalog.id == 1 else 4 }}" class="text-center">Значений нет</td>
         </tr>
         {% endfor %}
     </tbody>

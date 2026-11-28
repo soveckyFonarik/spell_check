@@ -17,7 +17,95 @@
         {{ form.short_name(class="form-control") }}
     </div>
 
+    {% if staff_catalog %}
+    <div class="mb-3">
+        {{ form.post.label(class="form-label") }}
+        {{ form.post(class="form-control") }}
+        {% for error in form.post.errors %}
+        <div class="text-danger">{{ error }}</div>
+        {% endfor %}
+    </div>
+
+    <div class="mb-3">
+        {{ form.department.label(class="form-label") }}
+        {{ form.department(class="form-control") }}
+        {% for error in form.department.errors %}
+        <div class="text-danger">{{ error }}</div>
+        {% endfor %}
+    </div>
+
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            {{ form.employment_start.label(class="form-label") }}
+            {{ form.employment_start(class="form-control") }}
+            {% for error in form.employment_start.errors %}
+            <div class="text-danger">{{ error }}</div>
+            {% endfor %}
+        </div>
+        <div class="col-md-6 mb-3">
+            {{ form.employment_end.label(class="form-label") }}
+            {{ form.employment_end(class="form-control") }}
+            {% for error in form.employment_end.errors %}
+            <div class="text-danger">{{ error }}</div>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% endif %}
+
     {{ form.submit(class="btn btn-primary") }}
     <a href="{{ url_for('catalog_view', catalog_id=catalog_id) }}" class="btn btn-secondary">Отмена</a>
 </form>
+
+{% if staff_catalog and value.id %}
+<section class="card card-body mt-4">
+    <h4>Исполнитель договора</h4>
+    <p class="text-muted">Периоды недоступности хранятся отдельно от должности и карточки сотрудника.</p>
+
+    <table class="table table-sm table-bordered">
+        <thead>
+            <tr>
+                <th>Недоступен с</th>
+                <th>Недоступен по</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for period in contract_executors %}
+            <tr>
+                <td>{{ period.unavailable_from.strftime("%d.%m.%Y") }}</td>
+                <td>{{ period.unavailable_to.strftime("%d.%m.%Y") }}</td>
+                <td>
+                    <form method="post"
+                        action="{{ url_for('contract_executor_period_delete', period_id=period.id) }}"
+                        onsubmit="return confirm('Удалить период недоступности?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="btn btn-sm btn-outline-danger">Удалить</button>
+                    </form>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-center text-muted">Периоды не заданы</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <form method="post" action="{{ url_for('contract_executor_period_add', value_id=value.id) }}">
+        {{ executor_form.hidden_tag() }}
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4">
+                {{ executor_form.unavailable_from.label(class="form-label") }}
+                {{ executor_form.unavailable_from(class="form-control") }}
+            </div>
+            <div class="col-md-4">
+                {{ executor_form.unavailable_to.label(class="form-label") }}
+                {{ executor_form.unavailable_to(class="form-control") }}
+            </div>
+            <div class="col-md-auto">
+                {{ executor_form.submit(class="btn btn-outline-primary") }}
+            </div>
+        </div>
+    </form>
+</section>
+{% endif %}
 {% endblock %}

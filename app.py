@@ -1,7 +1,7 @@
 import os
 import json
 from io import BytesIO
-from datetime import datetime
+from datetime import date, datetime
 
 from flask import Response, Flask, render_template, request, redirect, url_for, flash, send_file
 from werkzeug.utils import secure_filename
@@ -9,12 +9,15 @@ from sqlalchemy import event
 from flask_wtf.csrf import CSRFProtect
 
 from config import Config
-from models import db, CheckReport, Catalog, CatalogValue, Organization
+from models import db, CheckReport, Catalog, CatalogValue, ContractExecutor, Organization
 from services.parser import parse_docx
 from services.checker import run_check
 from services.docx_export import save_corrected_docx
+from services.position_checker import (
+    check_staff_references,
+)
 from init_db import warm_up
-from forms import CatalogForm, CatalogValueForm
+from forms import CatalogForm, CatalogValueForm, ContractExecutorPeriodForm
 
 
 app = Flask(__name__)
@@ -23,6 +26,7 @@ db.init_app(app)
 csrf = CSRFProtect(app)   # ✅ инициализация CSRF
 
 ALLOWED_EXT = {"docx"}
+_executor_periods_migrated = False
 
 
 def allowed_file(name: str) -> bool:
@@ -74,6 +78,88 @@ def build_paragraph_chunks(paragraphs, tokens):
     return result
 
 
+def populate_staff_form(form, value):
+    params = value.get_params()
+    if not isinstance(params, dict):
+        params = {}
+    form.post.data = params.get("post", "")
+    form.department.data = params.get("department", "")
+    for field in ("employment_start", "employment_end"):
+        stored_date = params.get(field)
+        try:
+            getattr(form, field).data = date.fromisoformat(stored_date) if stored_date else None
+        except (TypeError, ValueError):
+            getattr(form, field).data = None
+
+
+def save_staff_params(value, form):
+    params = value.get_params()
+    if not isinstance(params, dict):
+        params = {}
+    for key in ("post", "department"):
+        field_value = (getattr(form, key).data or "").strip()
+        if field_value:
+            params[key] = field_value
+        else:
+            params.pop(key, None)
+
+    for key in ("employment_start", "employment_end"):
+        field_value = getattr(form, key).data
+        if field_value:
+            params[key] = field_value.isoformat()
+        else:
+            params.pop(key, None)
+
+    value.params = json.dumps(params, ensure_ascii=False)
+
+
+def migrate_legacy_executor_periods():
+    employees = CatalogValue.query.filter_by(catalog_id=1).all()
+    existing_periods = {
+        (period.fio, period.unavailable_from, period.unavailable_to)
+        for period in ContractExecutor.query.all()
+    }
+    new_periods = []
+    changed = False
+
+    for employee in employees:
+        params = employee.get_params()
+        if not isinstance(params, dict) or "unavailable_periods" not in params:
+            continue
+        legacy_periods = params.pop("unavailable_periods")
+        if not isinstance(legacy_periods, list):
+            raise ValueError(f"Некорректные периоды недоступности сотрудника «{employee.name}»")
+
+        for period in legacy_periods:
+            if not isinstance(period, dict):
+                raise ValueError(f"Некорректный период недоступности сотрудника «{employee.name}»")
+            try:
+                unavailable_from = date.fromisoformat(period["start"])
+                unavailable_to = date.fromisoformat(period["end"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"Некорректный период недоступности сотрудника «{employee.name}»"
+                ) from exc
+            if unavailable_from > unavailable_to:
+                raise ValueError(f"Начало периода позже окончания у сотрудника «{employee.name}»")
+
+            key = (employee.name, unavailable_from, unavailable_to)
+            if key not in existing_periods:
+                new_periods.append(ContractExecutor(
+                    fio=employee.name,
+                    unavailable_from=unavailable_from,
+                    unavailable_to=unavailable_to,
+                ))
+                existing_periods.add(key)
+
+        employee.params = json.dumps(params, ensure_ascii=False)
+        changed = True
+
+    if changed:
+        db.session.add_all(new_periods)
+        db.session.commit()
+
+
 @app.template_filter("style_class")
 def style_class(style_name: str) -> str:
     if not style_name:
@@ -90,8 +176,12 @@ def style_class(style_name: str) -> str:
 
 @app.before_request
 def _ensure_db():
+    global _executor_periods_migrated
     with app.app_context():
         db.create_all()
+        if not _executor_periods_migrated:
+            migrate_legacy_executor_periods()
+            _executor_periods_migrated = True
 
 
 # ---------- Основные роуты ----------
@@ -121,6 +211,14 @@ def check():
         return redirect(url_for("index"))
 
     result = run_check(parsed.text)
+    employees = CatalogValue.query.filter_by(catalog_id=1).all()
+    executor_periods = ContractExecutor.query.all()
+    result["position_errors"] = check_staff_references(
+        parsed.text,
+        result["entities"],
+        employees,
+        executor_periods,
+    )
     paragraphs = build_paragraph_chunks(parsed.paragraphs, result["tokens"])
 
     report_payload = {
@@ -391,24 +489,78 @@ def catalog_value_edit(catalog_id=None, value_id=None):
             flash("Значение не найдено", "danger")
             return redirect(url_for("admin_index"))
         catalog_id = value.catalog_id
+        original_name = value.name
         form = CatalogValueForm(obj=value)
         title = "Редактировать значение"
     else:
         value = CatalogValue(catalog_id=catalog_id)
+        original_name = None
         form = CatalogValueForm()
         title = "Добавить значение"
 
+    staff_catalog = catalog_id == 1
+    contract_executors = (
+        ContractExecutor.query.filter_by(fio=value.name)
+        .order_by(ContractExecutor.unavailable_from, ContractExecutor.id)
+        .all()
+        if staff_catalog and value.id
+        else []
+    )
+    executor_form = ContractExecutorPeriodForm()
+    if staff_catalog and request.method == "GET":
+        populate_staff_form(form, value)
+
     if form.validate_on_submit():
-        if form.params.data:
+        if staff_catalog:
+            if (
+                form.employment_start.data
+                and form.employment_end.data
+                and form.employment_start.data > form.employment_end.data
+            ):
+                form.employment_end.errors = list(form.employment_end.errors) + [
+                    "Дата окончания работы не может быть раньше даты начала"
+                ]
+                return render_template(
+                    "admin/value_form.html",
+                    form=form,
+                    title=title,
+                    catalog_id=catalog_id,
+                    staff_catalog=staff_catalog,
+                    value=value,
+                    contract_executors=contract_executors,
+                    executor_form=executor_form,
+                )
+        elif form.params.data:
             try:
                 json.loads(form.params.data)
             except Exception:
                 form.params.errors = list(form.params.errors) + ["Некорректный JSON формат"]
-                return render_template("admin/value_form.html", form=form, title=title, catalog_id=catalog_id)
+                return render_template(
+                    "admin/value_form.html",
+                    form=form,
+                    title=title,
+                    catalog_id=catalog_id,
+                    staff_catalog=staff_catalog,
+                )
 
-        form.populate_obj(value)
-        if not value.params:
-            value.params = "{}"
+        value.name = form.name.data
+        value.short_name = form.short_name.data
+        if staff_catalog:
+            save_staff_params(value, form)
+            if original_name and original_name != value.name:
+                old_periods = ContractExecutor.query.filter_by(fio=original_name).all()
+                for period in old_periods:
+                    duplicate = ContractExecutor.query.filter_by(
+                        fio=value.name,
+                        unavailable_from=period.unavailable_from,
+                        unavailable_to=period.unavailable_to,
+                    ).first()
+                    if duplicate:
+                        db.session.delete(period)
+                    else:
+                        period.fio = value.name
+        else:
+            value.params = form.params.data or "{}"
 
         db.session.add(value)
         db.session.commit()
@@ -416,7 +568,67 @@ def catalog_value_edit(catalog_id=None, value_id=None):
         flash("Значение сохранено", "success")
         return redirect(url_for("catalog_view", catalog_id=catalog_id))
 
-    return render_template("admin/value_form.html", form=form, title=title, catalog_id=catalog_id)
+    return render_template(
+        "admin/value_form.html",
+        form=form,
+        title=title,
+        catalog_id=catalog_id,
+        staff_catalog=staff_catalog,
+        value=value,
+        contract_executors=contract_executors,
+        executor_form=executor_form,
+    )
+
+
+@app.route("/admin/value/<int:value_id>/contract-executor-periods", methods=["POST"])
+def contract_executor_period_add(value_id):
+    employee = db.session.get(CatalogValue, value_id)
+    if not employee or employee.catalog_id != 1:
+        flash("Сотрудник не найден", "danger")
+        return redirect(url_for("admin_index"))
+
+    form = ContractExecutorPeriodForm()
+    if not form.validate_on_submit():
+        errors = [message for messages in form.errors.values() for message in messages]
+        flash("; ".join(errors) or "Не удалось проверить период", "danger")
+        return redirect(url_for("catalog_value_edit", value_id=value_id))
+    if form.unavailable_from.data > form.unavailable_to.data:
+        flash("Дата начала периода не может быть позже даты окончания", "danger")
+        return redirect(url_for("catalog_value_edit", value_id=value_id))
+
+    duplicate = ContractExecutor.query.filter_by(
+        fio=employee.name,
+        unavailable_from=form.unavailable_from.data,
+        unavailable_to=form.unavailable_to.data,
+    ).first()
+    if duplicate:
+        flash("Такой период недоступности уже добавлен", "warning")
+        return redirect(url_for("catalog_value_edit", value_id=value_id))
+
+    db.session.add(ContractExecutor(
+        fio=employee.name,
+        unavailable_from=form.unavailable_from.data,
+        unavailable_to=form.unavailable_to.data,
+    ))
+    db.session.commit()
+    flash("Период недоступности исполнителя договора добавлен", "success")
+    return redirect(url_for("catalog_value_edit", value_id=value_id))
+
+
+@app.route("/admin/contract-executor-period/<int:period_id>/delete", methods=["POST"])
+def contract_executor_period_delete(period_id):
+    period = db.session.get(ContractExecutor, period_id)
+    if not period:
+        flash("Период недоступности не найден", "danger")
+        return redirect(url_for("catalog_view", catalog_id=1))
+
+    employee = CatalogValue.query.filter_by(catalog_id=1, name=period.fio).first()
+    db.session.delete(period)
+    db.session.commit()
+    flash("Период недоступности исполнителя договора удалён", "success")
+    if employee:
+        return redirect(url_for("catalog_value_edit", value_id=employee.id))
+    return redirect(url_for("catalog_view", catalog_id=1))
 
 
 @app.route("/admin/value/<int:value_id>/delete", methods=["POST"])

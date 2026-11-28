@@ -31,6 +31,24 @@ class CatalogValue(db.Model):
             return {}
 
 
+class ContractExecutor(db.Model):
+    __tablename__ = "contract_executors"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "fio",
+            "unavailable_from",
+            "unavailable_to",
+            name="uq_contract_executor_unavailable_period",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    fio = db.Column(db.String(500), nullable=False, index=True)
+    unavailable_from = db.Column(db.Date, nullable=False)
+    unavailable_to = db.Column(db.Date, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
 class Organization(db.Model):
     __tablename__ = "organizations"
     id = db.Column(db.Integer, primary_key=True)
