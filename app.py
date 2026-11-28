@@ -1,19 +1,24 @@
 import os
 import json
+from datetime import datetime
 
 from flask import Response, Flask, render_template, request, redirect, url_for, flash
 from werkzeug.utils import secure_filename
 from sqlalchemy import event
+from flask_wtf.csrf import CSRFProtect
 
 from config import Config
-from models import db, CheckReport
+from models import db, CheckReport, Catalog, CatalogValue, Organization
 from services.parser import parse_docx
 from services.checker import run_check
 from init_db import warm_up
+from forms import CatalogForm, CatalogValueForm
+
 
 app = Flask(__name__)
 app.config.from_object(Config)
 db.init_app(app)
+csrf = CSRFProtect(app)   # ✅ инициализация CSRF
 
 ALLOWED_EXT = {"docx"}
 
@@ -48,7 +53,7 @@ def build_paragraph_chunks(paragraphs, tokens):
                 chunks.append({"type": "text", "value": ptext[cursor:ts]})
             chunks.append({
                 "type": "token",
-                "text": ptext[ts:te],   # берём реальный срез, а не t["text"]
+                "text": ptext[ts:te],
                 "ok": t["ok"],
                 "suggestions": t.get("suggestions", []),
                 "start": t["start"],
@@ -82,6 +87,8 @@ def _ensure_db():
     with app.app_context():
         db.create_all()
 
+
+# ---------- Основные роуты ----------
 
 @app.route("/", methods=["GET"])
 def index():
@@ -155,10 +162,122 @@ def download_result(report_id: int):
     return Response(
         json_str,
         mimetype="application/json",
-        headers={
-            "Content-Disposition": f"attachment; filename={base}_report.json"
-        },
+        headers={"Content-Disposition": f"attachment; filename={base}_report.json"},
     )
+
+
+# ---------- Админка: справочники ----------
+
+@app.route("/admin", methods=["GET"])
+def admin_index():
+    catalogs = Catalog.query.order_by(Catalog.name).all()
+    return render_template("admin/index.html", catalogs=catalogs)
+
+
+@app.route("/admin/catalog/<int:catalog_id>", methods=["GET"])
+def catalog_view(catalog_id):
+    catalog = db.session.get(Catalog, catalog_id)
+    if not catalog:
+        flash("Справочник не найден", "danger")
+        return redirect(url_for("admin_index"))
+    values = CatalogValue.query.filter_by(catalog_id=catalog_id).order_by(CatalogValue.name).all()
+    return render_template("admin/catalog_view.html", catalog=catalog, values=values)
+
+
+@app.route("/admin/catalog/create", methods=["GET", "POST"])
+@app.route("/admin/catalog/<int:catalog_id>/edit", methods=["GET", "POST"])
+def catalog_edit(catalog_id=None):
+    if catalog_id:
+        catalog = db.session.get(Catalog, catalog_id)
+        if not catalog:
+            flash("Справочник не найден", "danger")
+            return redirect(url_for("admin_index"))
+        form = CatalogForm(obj=catalog)
+        title = "Редактировать справочник"
+    else:
+        catalog = Catalog()
+        form = CatalogForm()
+        title = "Создать справочник"
+
+    if form.validate_on_submit():
+        form.populate_obj(catalog)
+
+        if catalog.slug:
+            existing = Catalog.query.filter_by(slug=catalog.slug).first()
+            if existing and existing.id != catalog.id:
+                flash(f"Slug «{catalog.slug}» уже занят", "danger")
+                return render_template("admin/catalog_form.html", form=form, title=title)
+
+        db.session.add(catalog)
+        db.session.commit()
+        flash("Справочник сохранён", "success")
+        return redirect(url_for("admin_index"))
+
+    return render_template("admin/catalog_form.html", form=form, title=title)
+
+
+@app.route("/admin/catalog/<int:catalog_id>/delete", methods=["POST"])
+def catalog_delete(catalog_id):
+    catalog = db.session.get(Catalog, catalog_id)
+    if not catalog:
+        flash("Справочник не найден", "danger")
+        return redirect(url_for("admin_index"))
+    CatalogValue.query.filter_by(catalog_id=catalog_id).delete()
+    db.session.delete(catalog)
+    db.session.commit()
+    flash("Справочник удалён", "success")
+    return redirect(url_for("admin_index"))
+
+
+# ---------- Админка: значения справочника ----------
+
+@app.route("/admin/catalog/<int:catalog_id>/value/create", methods=["GET", "POST"])
+@app.route("/admin/value/<int:value_id>/edit", methods=["GET", "POST"])
+def catalog_value_edit(catalog_id=None, value_id=None):
+    if value_id:
+        value = db.session.get(CatalogValue, value_id)
+        if not value:
+            flash("Значение не найдено", "danger")
+            return redirect(url_for("admin_index"))
+        catalog_id = value.catalog_id
+        form = CatalogValueForm(obj=value)
+        title = "Редактировать значение"
+    else:
+        value = CatalogValue(catalog_id=catalog_id)
+        form = CatalogValueForm()
+        title = "Добавить значение"
+
+    if form.validate_on_submit():
+        if form.params.data:
+            try:
+                json.loads(form.params.data)
+            except Exception:
+                form.params.errors = list(form.params.errors) + ["Некорректный JSON формат"]
+                return render_template("admin/value_form.html", form=form, title=title, catalog_id=catalog_id)
+
+        form.populate_obj(value)
+        if not value.params:
+            value.params = "{}"
+
+        db.session.add(value)
+        db.session.commit()
+        flash("Значение сохранено", "success")
+        return redirect(url_for("catalog_view", catalog_id=catalog_id))
+
+    return render_template("admin/value_form.html", form=form, title=title, catalog_id=catalog_id)
+
+
+@app.route("/admin/value/<int:value_id>/delete", methods=["POST"])
+def catalog_value_delete(value_id):
+    value = db.session.get(CatalogValue, value_id)
+    if not value:
+        flash("Значение не найдено", "danger")
+        return redirect(url_for("admin_index"))
+    catalog_id = value.catalog_id
+    db.session.delete(value)
+    db.session.commit()
+    flash("Значение удалено", "success")
+    return redirect(url_for("catalog_view", catalog_id=catalog_id))
 
 
 if __name__ == "__main__":
