@@ -2,10 +2,11 @@
 __pycache__/
 *.py[codz]
 *$py.class
-
+.venv
+uploads
 # C extensions
 *.so
-
+.DS_Store
 # Distribution / packaging
 .Python
 build/
