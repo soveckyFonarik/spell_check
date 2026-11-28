@@ -1,5 +1,6 @@
 import os
 import json
+from io import BytesIO
 from datetime import datetime
 
 from flask import Response, Flask, render_template, request, redirect, url_for, flash, send_file
@@ -242,6 +243,97 @@ def catalog_view(catalog_id):
     return render_template("admin/catalog_view.html", catalog=catalog, values=values)
 
 
+@app.route("/admin/catalog/<int:catalog_id>/values/import", methods=["POST"])
+def catalog_values_import(catalog_id):
+    catalog = db.session.get(Catalog, catalog_id)
+    if not catalog:
+        flash("Справочник не найден", "danger")
+        return redirect(url_for("admin_index"))
+
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        flash("Выберите TXT-файл для загрузки", "danger")
+        return redirect(url_for("catalog_view", catalog_id=catalog_id))
+    if not upload.filename.lower().endswith(".txt"):
+        flash("Поддерживаются только файлы .txt", "danger")
+        return redirect(url_for("catalog_view", catalog_id=catalog_id))
+
+    content = upload.read()
+    try:
+        try:
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = content.decode("cp1251")
+    except UnicodeDecodeError:
+        flash("Не удалось прочитать файл. Используйте кодировку UTF-8 или Windows-1251", "danger")
+        return redirect(url_for("catalog_view", catalog_id=catalog_id))
+
+    lines = [(number, line.strip()) for number, line in enumerate(text.splitlines(), start=1)]
+    entries = [(number, name) for number, name in lines if name]
+    if not entries:
+        flash("В TXT-файле нет наименований", "warning")
+        return redirect(url_for("catalog_view", catalog_id=catalog_id))
+
+    too_long = [str(number) for number, name in entries if len(name) > 500]
+    if too_long:
+        flash(
+            f"Наименования в строках {', '.join(too_long[:10])} превышают лимит в 500 символов",
+            "danger",
+        )
+        return redirect(url_for("catalog_view", catalog_id=catalog_id))
+
+    existing_names = {
+        value.name.strip().casefold()
+        for value in CatalogValue.query.filter_by(catalog_id=catalog_id).all()
+    }
+    new_values = []
+    seen_names = set()
+    for _, name in entries:
+        normalized = name.casefold()
+        if normalized in existing_names or normalized in seen_names:
+            continue
+        seen_names.add(normalized)
+        new_values.append(CatalogValue(
+            catalog_id=catalog_id,
+            name=name,
+            params="{}",
+            created_at=datetime.utcnow(),
+        ))
+
+    if not new_values:
+        flash("Новых наименований не найдено: все значения уже есть в справочнике", "warning")
+        return redirect(url_for("catalog_view", catalog_id=catalog_id))
+
+    db.session.add_all(new_values)
+    db.session.commit()
+    warm_up()
+
+    duplicate_count = len(entries) - len(new_values)
+    message = f"Добавлено наименований: {len(new_values)}"
+    if duplicate_count:
+        message += f"; пропущено повторов: {duplicate_count}"
+    flash(message, "success")
+    return redirect(url_for("catalog_view", catalog_id=catalog_id))
+
+
+@app.route("/admin/catalog/<int:catalog_id>/values/export", methods=["GET"])
+def catalog_values_export(catalog_id):
+    catalog = db.session.get(Catalog, catalog_id)
+    if not catalog:
+        flash("Справочник не найден", "danger")
+        return redirect(url_for("admin_index"))
+
+    values = CatalogValue.query.filter_by(catalog_id=catalog_id).order_by(CatalogValue.name).all()
+    content = "\n".join(value.name for value in values)
+    filename_base = secure_filename(catalog.slug or catalog.name) or f"catalog_{catalog_id}"
+    return send_file(
+        BytesIO(content.encode("utf-8")),
+        mimetype="text/plain; charset=utf-8",
+        as_attachment=True,
+        download_name=f"{filename_base}.txt",
+    )
+
+
 @app.route("/admin/catalog/create", methods=["GET", "POST"])
 @app.route("/admin/catalog/<int:catalog_id>/edit", methods=["GET", "POST"])
 def catalog_edit(catalog_id=None):
@@ -283,6 +375,7 @@ def catalog_delete(catalog_id):
     CatalogValue.query.filter_by(catalog_id=catalog_id).delete()
     db.session.delete(catalog)
     db.session.commit()
+    warm_up()
     flash("Справочник удалён", "success")
     return redirect(url_for("admin_index"))
 
@@ -319,6 +412,7 @@ def catalog_value_edit(catalog_id=None, value_id=None):
 
         db.session.add(value)
         db.session.commit()
+        warm_up()
         flash("Значение сохранено", "success")
         return redirect(url_for("catalog_view", catalog_id=catalog_id))
 
@@ -334,6 +428,7 @@ def catalog_value_delete(value_id):
     catalog_id = value.catalog_id
     db.session.delete(value)
     db.session.commit()
+    warm_up()
     flash("Значение удалено", "success")
     return redirect(url_for("catalog_view", catalog_id=catalog_id))
 
