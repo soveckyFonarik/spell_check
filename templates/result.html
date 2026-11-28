@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row">
+  <div class="col-12">
+    <h2>Результат проверки: {{ filename }}</h2>
+
+    <ul class="nav nav-tabs mb-3" role="tablist">
+      <li class="nav-item"><a class="nav-link active" data-bs-toggle="tab" href="#tab-text">Текст</a></li>
+      <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab-entities">Сущности ({{ entities|length }})</a></li>
+      <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab-misspelled">Ошибки ({{ misspelled|length }})</a></li>
+    </ul>
+
+    <div class="tab-content">
+      <div class="tab-pane fade show active" id="tab-text">
+        <div class="card p-3">
+          <div class="rendered-text">
+            {% for t in tokens %}
+              {% if t.ok %}
+                <span class="tok">{{ t.text }}</span>
+              {% else %}
+                <span class="tok tok-bad" title="Возможные варианты: ...">{{ t.text }}</span>
+              {% endif %}
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-pane fade" id="tab-entities">
+        <table class="table table-sm table-striped">
+          <thead><tr><th>Тип</th><th>В тексте</th><th>Каноническое</th><th>ID</th></tr></thead>
+          <tbody>
+          {% for e in entities %}
+            <tr>
+              <td><span class="badge bg-info">{{ e.type }}</span></td>
+              <td>{{ e.text }}</td>
+              <td>{{ e.canonical }}</td>
+              <td>{{ e.id }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="tab-pane fade" id="tab-misspelled">
+        <table class="table table-sm table-striped">
+          <thead><tr><th>Слово</th><th>Позиция</th><th>Варианты</th></tr></thead>
+          <tbody>
+          {% for m in misspelled %}
+            <tr>
+              <td><span class="text-danger fw-bold">{{ m.word }}</span></td>
+              <td>{{ m.position }}</td>
+              <td>{{ m.suggestions|join(', ') or '—' }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <a href="{{ url_for('index') }}" class="btn btn-secondary mt-3">Новая проверка</a>
+  </div>
+</div>
+{% endblock %}

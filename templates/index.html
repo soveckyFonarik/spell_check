@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row">
+  <div class="col-lg-8 mx-auto">
+    <h1 class="mb-3">Проверка орфографии и справочных сущностей</h1>
+    <p class="text-muted">
+      Загрузите документ <code>.docx</code>. Система:
+      <ul>
+        <li>извлечёт текст с сохранением разметки;</li>
+        <li>проверит орфографию (Hunspell);</li>
+        <li>сверит ФИО, топонимы и названия организаций со справочниками БД (Natasha + fuzzy-матчинг).</li>
+      </ul>
+    </p>
+
+    <form action="{{ url_for('check') }}" method="post" enctype="multipart/form-data" class="card p-4 shadow-sm">
+      <div class="mb-3">
+        <label for="document" class="form-label">Документ (.docx)</label>
+        <input type="file" class="form-control" id="document" name="document" accept=".docx" required>
+      </div>
+      <button type="submit" class="btn btn-primary">Проверить</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

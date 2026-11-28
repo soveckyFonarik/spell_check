@@ -1,0 +1,12 @@
+.rendered-text {
+  font-family: Georgia, serif;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+.tok { display: inline; }
+.tok-bad {
+  background: #ffe5e5;
+  border-bottom: 2px wavy #c00;
+  cursor: help;
+}
+.badge.bg-info { background-color: #0dcaf0 !important; }
