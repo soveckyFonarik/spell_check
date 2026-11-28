@@ -10,8 +10,10 @@ from typing import List, Dict, Set, Tuple
 import re
 import unicodedata
 
-from natasha import Segmenter, MorphTab, NewsEmbedding, NewsMorphTagger, NewsNERTagger
-from natasha import Doc, Token, Span
+from natasha import Segmenter, MorphVocab, NewsEmbedding, NewsMorphTagger, NewsNERTagger
+
+from natasha import Doc
+from natasha.doc import DocToken, DocSpan
 import pymorphy3
 
 # Hunspell: используем pyspellchecker (русский словарь)
@@ -123,7 +125,7 @@ def build_dicts(fio_rows, toponym_rows, org_rows):
 # Токенизация и морфология через Natasha
 # ---------------------------------------------------------------------------
 
-def tokenize(text: str) -> List[Token]:
+def tokenize(text: str) -> List[DocToken]:
     doc = Doc(text)
     doc.segment(_segmenter)
     doc.tag_morph(_morph_tagger)

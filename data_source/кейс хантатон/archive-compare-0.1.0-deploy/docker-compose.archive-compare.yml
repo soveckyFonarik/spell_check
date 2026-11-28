@@ -1,0 +1,15 @@
+services:
+    archive_compare:
+        image: archive-compare:0.1.0
+        container_name: archive-compare
+        restart: unless-stopped
+        ports:
+            - "${ARCHIVE_COMPARE_PORT:-7048}:${ARCHIVE_COMPARE_PORT:-7048}"
+        environment:
+            ARCHIVE_COMPARE_HOST: 0.0.0.0
+            ARCHIVE_COMPARE_PORT: ${ARCHIVE_COMPARE_PORT:-7048}
+            ARCHIVE_COMPARE_MAX_UPLOAD_BYTES: ${ARCHIVE_COMPARE_MAX_UPLOAD_BYTES:-524288000}
+            ARCHIVE_COMPARE_MAX_FILES: ${ARCHIVE_COMPARE_MAX_FILES:-20000}
+            ARCHIVE_COMPARE_MAX_TOTAL_BYTES: ${ARCHIVE_COMPARE_MAX_TOTAL_BYTES:-1073741824}
+            ARCHIVE_COMPARE_TTL_SECONDS: ${ARCHIVE_COMPARE_TTL_SECONDS:-3600}
+            ARCHIVE_COMPARE_MAX_STORED: ${ARCHIVE_COMPARE_MAX_STORED:-32}

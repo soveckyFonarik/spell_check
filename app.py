@@ -74,4 +74,4 @@ if __name__ == "__main__":
         db.create_all()
         register_sqlite_pragma()   # <-- регистрируем listener в app context
         warm_up()
-    app.run(debug=True, host="0.0.0.0", port=5000)
+    app.run(debug=True, host="0.0.0.0", port=5001)

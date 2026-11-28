@@ -1,4 +1,4 @@
-from .services.services import nlp
+from . import nlp
 
 
 def run_check(text: str) -> dict:
