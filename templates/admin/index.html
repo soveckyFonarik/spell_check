@@ -3,7 +3,7 @@
 <h2>Справочники</h2>
 
 <form method="post" action="{{ url_for('catalog_edit') }}" class="mb-4">
-    {{ csrf_token() }} <!-- CSRF-токен, т.к. CSRFProtect включён глобально -->
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="row g-2">
         <div class="col-md-3"><input name="name" class="form-control" placeholder="Название *" required></div>
         <div class="col-md-4"><input name="description" class="form-control" placeholder="Описание"></div>
