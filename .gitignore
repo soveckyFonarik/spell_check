@@ -6,7 +6,6 @@ uploads/
 # ============================================
 node_modules/
 jspm_packages/
-кейс хантатон/
 .pnp
 .pnp.*
 .yarn/*
