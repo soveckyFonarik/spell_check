@@ -2,6 +2,10 @@
 {% block content %}
 <div class="row">
   <div class="col-12">
+    <div class="mt-4 mb-5 d-flex gap-2">
+      <a href="{{ url_for('index') }}" class="btn btn-secondary">← Новая проверка</a>
+    </div>
+
     <div class="d-flex justify-content-between align-items-center mb-3">
       <h2>Результат проверки: {{ filename }}</h2>
       {% if time_sec %}
@@ -145,9 +149,7 @@
       </div>
     </div>
 
-    <div class="mt-4 mb-5 d-flex gap-2">
-      <a href="{{ url_for('index') }}" class="btn btn-secondary">← Новая проверка</a>
-    </div>
+
   </div>
 </div>
 

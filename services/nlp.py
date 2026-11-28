@@ -56,6 +56,10 @@ def _normalize(s: str) -> str:
     s = unicodedata.normalize("NFKC", s)
     return re.sub(r"\s+", " ", s).strip()
 
+def _norm_case(s: str) -> str:
+    s = s.replace("ё", "е").replace("Ё", "Е")
+    s = unicodedata.normalize("NFKC", s)
+    return re.sub(r"\s+", " ", s).strip()
 
 def _norm_pos_preserving(s: str) -> str:
     return s.replace("ё", "е").replace("Ё", "Е")
@@ -83,7 +87,10 @@ def _inflected_forms(name: str) -> Set[str]:
         return {name}
     head, tail = m.group(1), m.group(2)
     forms = {name}
-    for form in _all_forms(tail):
+    cap = tail[:1].isupper()
+    for form in _all_forms(tail):          # lower-формы
+        if cap:
+            form = form[:1].upper() + form[1:]
         forms.add(head + form)
     return forms
 
@@ -96,12 +103,12 @@ def build_dicts(fio_rows, toponym_rows, org_rows):
         meta = {"id": rid, "name": name, "params": params}
         parts = name.split()
         if parts:
-            surname = _normalize(parts[0])
+            surname = _norm_case(parts[0])
             DICTS.fio_surnames.setdefault(surname, []).append(name)
             DICTS.protected_words.update(_all_forms(surname))
-        keys = {_normalize(name)}
+        keys = {_norm_case(name)}
         if short:
-            keys.add(_normalize(short))
+            keys.add(_norm_case(short))
         for k in keys:
             DICTS.fio.setdefault(k, meta)
             for form in _inflected_forms(k):
@@ -110,9 +117,9 @@ def build_dicts(fio_rows, toponym_rows, org_rows):
     for row in toponym_rows:
         rid, name, short = row
         meta = {"id": rid, "name": name}
-        keys = {_normalize(name)}
+        keys = {_norm_case(name)}
         if short:
-            keys.add(_normalize(short))
+            keys.add(_norm_case(short))
         for k in keys:
             DICTS.toponyms.setdefault(k, meta)
             for form in _inflected_forms(k):
@@ -124,14 +131,14 @@ def build_dicts(fio_rows, toponym_rows, org_rows):
     for row in org_rows:
         rid, name, short, slang, _manager = row
         meta = {"id": rid, "name": name}
-        keys = {_normalize(name)}
+        keys = {_norm_case(name)}
         if short:
-            keys.add(_normalize(short))
+            keys.add(_norm_case(short))
         if slang:
             for piece in slang.split(","):
                 piece = piece.strip()
                 if piece:
-                    keys.add(_normalize(piece))
+                    keys.add(_norm_case(piece))
         for k in keys:
             DICTS.organizations.setdefault(k, meta)
             for tok in _tokens(k):
@@ -187,14 +194,21 @@ def _match_in_text(text: str, keys: Dict[str, dict], etype: str, found: List[dic
     if not keys:
         return
     search_text = _norm_pos_preserving(text)
-    normed: Dict[str, dict] = {_norm_pos_preserving(k).lower(): v
-                               for k, v in keys.items() if k}
+
+    # ключи уже в lower (из _normalize), но на всякий случай
+    normed: Dict[str, dict] = {
+        _norm_pos_preserving(k).lower(): v for k, v in keys.items() if k
+    }
     if not normed:
         return
+
     alt = "|".join(re.escape(k) for k in sorted(normed, key=len, reverse=True))
     pattern = re.compile(r"(?<!\w)(" + alt + r")(?!\w)", re.IGNORECASE)
+
     for match in pattern.finditer(search_text):
-        meta = normed.get(match.group(1).lower())
+        matched_text = match.group(1)          # как в тексте
+        key = matched_text.lower()             # для поиска в normed
+        meta = normed.get(key)
         if meta is None:
             continue
         found.append({
@@ -282,7 +296,7 @@ def check_text(text: str) -> dict:
             ok = is_known_word(word)
             if not ok:
                 sugg = _spell_ru.candidates(word) or set()
-                suggestions = list(sugg)[:5]
+                suggestions = _match_case(word, sorted(sugg))[:5]
                 misspelled.append({
                     "word": word,
                     "position": tok.start,
@@ -303,6 +317,24 @@ def check_text(text: str) -> dict:
         "tokens": token_results,
         "entities": entities,
         "misspelled": misspelled,
-        "position_errors": [],          # ← отключено
+        "position_errors": [],
         "time_sec": round(elapsed, 3),
     }
+
+
+def _match_case(source: str, variants: List[str]) -> List[str]:
+    """Приводит варианты к регистру исходного слова (по словам)."""
+    if not source:
+        return variants
+
+    def _apply(v: str) -> str:
+        if not v:
+            return v
+        if source.isupper():
+            return v.upper()
+        if source[:1].isupper() and source[1:].islower():
+            return v[:1].upper() + v[1:]
+        return v
+
+    # если варианты многословные — применяем к каждому слову
+    return [" ".join(_apply(part) for part in v.split(" ")) for v in variants]
