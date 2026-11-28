@@ -17,3 +17,9 @@ RuntimeError: Working outside of application context.
 This typically means that you attempted to use functionality that needed
 the current application. To solve this, set up an application context
 with app.app_context(). See the documentation for more information.
+
+# Убедитесь, что установлены Xcode Command Line Tools
+xcode-select --install
+
+# Установите C-компилятор и заголовки Python
+brew install python@3.13   # если 3.15 слишком новый
