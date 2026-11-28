@@ -1,6 +1,7 @@
 import os
 from flask import Flask, render_template, request, redirect, url_for, flash
 from werkzeug.utils import secure_filename
+from sqlalchemy import event
 
 from config import Config
 from models import db
@@ -19,9 +20,15 @@ def allowed_file(name: str) -> bool:
     return "." in name and name.rsplit(".", 1)[1].lower() in ALLOWED_EXT
 
 
+def register_sqlite_pragma():
+    """Включаем регистронезависимый LIKE для SQLite."""
+    @event.listens_for(db.engine, "connect")
+    def _sqlite_connect(dbapi_conn, _):
+        dbapi_conn.execute("PRAGMA case_sensitive_like=OFF")
+
+
 @app.before_request
 def _ensure_db():
-    # создаём таблицы при первом запросе, если их нет
     with app.app_context():
         db.create_all()
 
@@ -65,5 +72,6 @@ def check():
 if __name__ == "__main__":
     with app.app_context():
         db.create_all()
+        register_sqlite_pragma()   # <-- регистрируем listener в app context
         warm_up()
     app.run(debug=True, host="0.0.0.0", port=5000)

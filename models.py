@@ -1,5 +1,4 @@
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import event
 import json
 
 db = SQLAlchemy()
@@ -36,13 +35,7 @@ class Organization(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(500), nullable=False, unique=True)
     short_name = db.Column(db.String(255))
-    slang_name = db.Column(db.String(500))  # через запятую
+    slang_name = db.Column(db.String(500))
     manager = db.Column(db.String(255))
     created_at = db.Column(db.DateTime)
     updated_at = db.Column(db.DateTime)
-
-
-# SQLite: включаем регистронезависимый LIKE
-@event.listens_for(db.engine, "connect")
-def _sqlite_connect(dbapi_conn, _):
-    dbapi_conn.execute("PRAGMA case_sensitive_like=OFF")
