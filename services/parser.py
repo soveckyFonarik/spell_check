@@ -5,7 +5,7 @@ from docx.opc.exceptions import PackageNotFoundError
 class ParsedDocument:
     def __init__(self):
         self.text = ""
-        self.paragraphs = []   # список (text, style)
+        self.paragraphs = []   # все параграфы (включая пустые)
         self.error = None
 
 
@@ -21,13 +21,11 @@ def parse_docx(path: str) -> ParsedDocument:
         return doc
 
     parts = []
-    for p in d.paragraphs:
-        text = p.text or ""
-        style = p.style.name if p.style else ""
+    for para in d.paragraphs:
+        text = (para.text or "").replace("\t", " ")
+        style = para.style.name if para.style else ""
         parts.append((text, style))
-        if text:
-            doc.paragraphs.append((text, style))
 
+    doc.paragraphs = parts
     doc.text = "\n".join(t for t, _ in parts)
     return doc
-    

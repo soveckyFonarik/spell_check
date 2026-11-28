@@ -10,3 +10,99 @@
   cursor: help;
 }
 .badge.bg-info { background-color: #0dcaf0 !important; }
+
+/* ---------- Document view ---------- */
+.document-view {
+  font-family: "Times New Roman", "PT Serif", serif;
+  font-size: 14pt;
+  line-height: 1.55;
+  color: #111;
+  background: #fff;
+  padding: 40px 60px;
+  max-width: 820px;
+  margin: 0 auto;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+  border-radius: 4px;
+}
+.document-view .para {
+  margin: 0 0 0.7em;
+  min-height: 1em;
+  white-space: pre-wrap;
+}
+.document-view .para.h2 { font-size: 1.5em;  font-weight: 700; margin-top: 1em; }
+.document-view .para.h3 { font-size: 1.3em;  font-weight: 700; margin-top: 0.8em; }
+.document-view .para.h4 { font-size: 1.15em; font-weight: 700; margin-top: 0.6em; }
+
+/* ---------- Error highlight ---------- */
+.err-wrap { position: relative; display: inline; }
+.err-word {
+  background: #ffe1e1;
+  border-bottom: 2px solid #dc3545;
+  padding: 0 2px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.err-word:hover            { background: #ffc9c9; }
+.err-wrap.open > .err-word { background: #ff9f9f; }
+.err-wrap.fixed > .err-word {
+  background: #d4edda;
+  border-bottom-color: #28a745;
+  cursor: default;
+}
+.err-wrap.ignored > .err-word {
+  background: transparent;
+  border-bottom: 1px dashed #aaa;
+  cursor: default;
+}
+
+/* ---------- Popup ---------- */
+.err-popup {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  min-width: 160px;
+  background: #fff;
+  border: 1px solid #d0d0d0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+  z-index: 100;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: normal;
+}
+.err-wrap.open > .err-popup { display: flex; flex-direction: column; gap: 4px; }
+.err-popup .err-title {
+  color: #888;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 2px;
+}
+.btn-sugg {
+  background: #eaf4ff;
+  border: 1px solid #b8d8ff;
+  color: #064ea6;
+  padding: 5px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+}
+.btn-sugg:hover { background: #d3e8ff; }
+.btn-ignore {
+  background: #fff;
+  border: 1px solid #ddd;
+  color: #888;
+  padding: 4px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.btn-ignore:hover { background: #f7f7f7; color: #444; }
+.document-view .para { white-space: pre-wrap; }

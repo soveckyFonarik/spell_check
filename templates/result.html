@@ -2,62 +2,188 @@
 {% block content %}
 <div class="row">
   <div class="col-12">
-    <h2>Результат проверки: {{ filename }}</h2>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h2>Результат проверки: {{ filename }}</h2>
+      {% if time_sec %}
+        <span class="badge bg-secondary">Время обработки: {{ time_sec }} сек.</span>
+      {% endif %}
+    </div>
+
+    {% if position_errors %}
+      <div class="alert alert-warning mb-4">
+        <h5 class="alert-heading">⚠️ Найдены несоответствия должностей</h5>
+        <ul class="mb-0">
+          {% for p in position_errors %}
+            <li>
+              Для <b>{{ p.fio }}</b> в справочнике указана должность
+              <b>«{{ p.expected }}»</b>, но в тексте она не найдена или указана другая.
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
 
     <ul class="nav nav-tabs mb-3" role="tablist">
-      <li class="nav-item"><a class="nav-link active" data-bs-toggle="tab" href="#tab-text">Текст</a></li>
+      <li class="nav-item"><a class="nav-link active" data-bs-toggle="tab" href="#tab-text">Документ</a></li>
       <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab-entities">Сущности ({{ entities|length }})</a></li>
-      <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab-misspelled">Ошибки ({{ misspelled|length }})</a></li>
+      <li class="nav-item">
+        <a class="nav-link {% if misspelled|length > 0 %}text-danger fw-bold{% endif %}"
+           data-bs-toggle="tab" href="#tab-misspelled">Ошибки ({{ misspelled|length }})</a>
+      </li>
     </ul>
 
     <div class="tab-content">
+      <!-- ВКЛАДКА: ДОКУМЕНТ -->
       <div class="tab-pane fade show active" id="tab-text">
-        <div class="card p-3">
-          <div class="rendered-text">
-            {% for t in tokens %}
-              {% if t.ok %}
-                <span class="tok">{{ t.text }}</span>
-              {% else %}
-                <span class="tok tok-bad" title="Возможные варианты: ...">{{ t.text }}</span>
-              {% endif %}
-            {% endfor %}
-          </div>
+        <p class="text-muted small mb-2">
+          Кликните по подсвеченному слову, чтобы открыть варианты исправления.
+        </p>
+        <div class="document-view">
+          {% for para in paragraphs %}
+            <p class="{{ para.style|style_class }}">
+              {% for chunk in para.chunks %}
+                {% if chunk.type == 'text' %}
+                  {{ chunk.value }}
+                {% else %}
+                  {% if chunk.ok %}
+                    {{ chunk.text }}
+                  {% else %}
+                    <span class="err-wrap" data-start="{{ chunk.start }}" data-stop="{{ chunk.stop }}">
+                      <span class="err-word">{{ chunk.text }}</span>
+                      <span class="err-popup" role="dialog">
+                        <span class="err-title">Варианты:</span>
+                        {% for s in chunk.suggestions %}
+                          <button type="button" class="btn-sugg" data-correct="{{ s }}">{{ s }}</button>
+                        {% else %}
+                          <span class="text-muted small">Нет вариантов</span>
+                        {% endfor %}
+                        <button type="button" class="btn-ignore">✕ Отклонить</button>
+                      </span>
+                    </span>
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+            </p>
+          {% else %}
+            <p class="text-muted"><em>Документ пуст</em></p>
+          {% endfor %}
         </div>
       </div>
 
+      <!-- ВКЛАДКА: СУЩНОСТИ -->
       <div class="tab-pane fade" id="tab-entities">
-        <table class="table table-sm table-striped">
-          <thead><tr><th>Тип</th><th>В тексте</th><th>Каноническое</th><th>ID</th></tr></thead>
-          <tbody>
-          {% for e in entities %}
-            <tr>
-              <td><span class="badge bg-info">{{ e.type }}</span></td>
-              <td>{{ e.text }}</td>
-              <td>{{ e.canonical }}</td>
-              <td>{{ e.id }}</td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table>
+        <div class="table-responsive">
+          <table class="table table-sm table-striped table-hover">
+            <thead class="table-dark">
+              <tr><th>Тип</th><th>В тексте</th><th>Каноническое</th><th>ID</th><th>Источник</th></tr>
+            </thead>
+            <tbody>
+            {% for e in entities %}
+              <tr>
+                <td>
+                  {% if e.type == 'fio' %}<span class="badge bg-primary">ФИО</span>
+                  {% elif e.type == 'toponym' %}<span class="badge bg-success">Топоним</span>
+                  {% elif e.type == 'org' %}<span class="badge bg-info text-dark">Организация</span>
+                  {% else %}<span class="badge bg-secondary">{{ e.type }}</span>{% endif %}
+                </td>
+                <td>{{ e.text }}</td>
+                <td>{{ e.canonical }}</td>
+                <td>{{ e.id or '—' }}</td>
+                <td><small class="text-muted">{{ e.source or 'dict' }}</small></td>
+              </tr>
+            {% else %}
+              <tr><td colspan="5" class="text-center text-muted">Сущности не найдены</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
       </div>
 
+      <!-- ВКЛАДКА: ОШИБКИ -->
       <div class="tab-pane fade" id="tab-misspelled">
-        <table class="table table-sm table-striped">
-          <thead><tr><th>Слово</th><th>Позиция</th><th>Варианты</th></tr></thead>
-          <tbody>
-          {% for m in misspelled %}
-            <tr>
-              <td><span class="text-danger fw-bold">{{ m.word }}</span></td>
-              <td>{{ m.position }}</td>
-              <td>{{ m.suggestions|join(', ') or '—' }}</td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table>
+        <div class="table-responsive">
+          <table class="table table-sm table-striped table-hover">
+            <thead class="table-dark">
+              <tr><th>Слово</th><th>Позиция</th><th>Варианты исправления</th></tr>
+            </thead>
+            <tbody>
+            {% for m in misspelled %}
+              <tr>
+                <td><span class="text-danger fw-bold">{{ m.word }}</span></td>
+                <td>{{ m.position }}</td>
+                <td>
+                  {% if m.suggestions %}
+                    {% for s in m.suggestions %}
+                      <span class="badge bg-light text-dark border">{{ s }}</span>
+                    {% endfor %}
+                  {% else %}
+                    <span class="text-muted">—</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="3" class="text-center text-success fw-bold">Ошибок не найдено!</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
 
-    <a href="{{ url_for('index') }}" class="btn btn-secondary mt-3">Новая проверка</a>
+    <div class="mt-4 mb-5 d-flex gap-2">
+      <a href="{{ url_for('index') }}" class="btn btn-secondary">← Новая проверка</a>
+    </div>
   </div>
 </div>
+
+<script>
+(function () {
+  function closeAll(except) {
+    document.querySelectorAll('.err-wrap.open').forEach(function (w) {
+      if (w !== except) w.classList.remove('open');
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    var word   = e.target.closest('.err-word');
+    var sugg   = e.target.closest('.btn-sugg');
+    var ignore = e.target.closest('.btn-ignore');
+
+    if (word) {
+      var wrap = word.parentElement;
+      if (wrap.classList.contains('fixed') || wrap.classList.contains('ignored')) return;
+      var wasOpen = wrap.classList.contains('open');
+      closeAll();
+      if (!wasOpen) wrap.classList.add('open');
+      return;
+    }
+
+    if (sugg) {
+      var wrap2 = sugg.closest('.err-wrap');
+      var wordEl = wrap2.querySelector('.err-word');
+      var original = wordEl.textContent.trim();
+      var correction = sugg.dataset.correct;
+      wordEl.textContent = correction;
+      wrap2.classList.remove('open');
+      wrap2.classList.add('fixed');
+      window.__fixes = window.__fixes || {};
+      window.__fixes[parseInt(wrap2.dataset.start, 10)] = { original: original, correction: correction };
+      return;
+    }
+
+    if (ignore) {
+      var wrap3 = ignore.closest('.err-wrap');
+      wrap3.classList.remove('open');
+      wrap3.classList.add('ignored');
+      return;
+    }
+
+    closeAll();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeAll();
+  });
+})();
+</script>
 {% endblock %}
