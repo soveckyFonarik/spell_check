@@ -6,7 +6,6 @@
     {{ csrf_token() }} <!-- CSRF-токен, т.к. CSRFProtect включён глобально -->
     <div class="row g-2">
         <div class="col-md-3"><input name="name" class="form-control" placeholder="Название *" required></div>
-        <div class="col-md-2"><input name="slug" class="form-control" placeholder="slug"></div>
         <div class="col-md-4"><input name="description" class="form-control" placeholder="Описание"></div>
         <div class="col-md-2"><button class="btn btn-primary w-100">Создать</button></div>
     </div>
@@ -17,7 +16,6 @@
         <tr>
             <th>ID</th>
             <th>Название</th>
-            <th>Slug</th>
             <th>Описание</th>
             <th></th>
         </tr>
@@ -27,7 +25,6 @@
         <tr>
             <td>{{ c.id }}</td>
             <td><a href="{{ url_for('catalog_view', catalog_id=c.id) }}">{{ c.name }}</a></td>
-            <td>{{ c.slug or "—" }}</td>
             <td>{{ c.description or "—" }}</td>
             <td class="d-flex gap-1">
                 <a href="{{ url_for('catalog_edit', catalog_id=c.id) }}"

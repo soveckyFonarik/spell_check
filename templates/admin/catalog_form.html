@@ -12,10 +12,7 @@
         {% endfor %}
     </div>
 
-    <div class="mb-3">
-        {{ form.slug.label(class="form-label") }}
-        {{ form.slug(class="form-control") }}
-    </div>
+
 
     {{ form.submit(class="btn btn-primary") }}
     <a href="{{ url_for('admin_index') }}" class="btn btn-secondary">Отмена</a>
