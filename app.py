@@ -72,9 +72,31 @@ def build_paragraph_chunks(paragraphs, tokens):
             chunks.append({"type": "text", "value": ptext[cursor:]})
         if ptext.strip():
             has_content = True
-        if has_content:
-            result.append({"style": style, "chunks": chunks})
+        result.append({
+            "style": style,
+            "chunks": chunks,
+            "visible": has_content,
+        })
         offset = pend + 1
+    return result
+
+
+def build_document_blocks(blocks, paragraphs):
+    result = []
+    for block in blocks:
+        if block["type"] == "paragraph":
+            result.append({
+                "type": "paragraph",
+                "paragraph": paragraphs[block["paragraph_index"]],
+            })
+        else:
+            result.append({
+                "type": "table",
+                "rows": [
+                    [build_document_blocks(cell, paragraphs) for cell in row]
+                    for row in block["rows"]
+                ],
+            })
     return result
 
 
@@ -219,7 +241,9 @@ def check():
         employees,
         executor_periods,
     )
-    paragraphs = build_paragraph_chunks(parsed.paragraphs, result["tokens"])
+    paragraph_chunks = build_paragraph_chunks(parsed.paragraphs, result["tokens"])
+    document_blocks = build_document_blocks(parsed.blocks, paragraph_chunks)
+    paragraphs = [paragraph for paragraph in paragraph_chunks if paragraph["visible"]]
 
     report_payload = {
         "filename": filename,
@@ -241,6 +265,7 @@ def check():
         report_id=report.id,
         filename=filename,
         paragraphs=paragraphs,
+        document_blocks=document_blocks,
         entities=result["entities"],
         misspelled=result["misspelled"],
         time_sec=result.get("time_sec", 0),

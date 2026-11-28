@@ -1,35 +1,9 @@
 from docx import Document
+from services.parser import iter_document_paragraphs
 
 
 def normalized_text(text):
     return (text or "").replace("\t", " ")
-
-
-def iter_document_paragraphs(document):
-    """Итерирует параграфы основного текста документа, включая ячейки таблиц."""
-
-    def walk(container):
-        if hasattr(container, "element") and hasattr(container.element, "body"):
-            children = container.element.body.iterchildren()
-        elif hasattr(container, "element"):
-            children = container.element.iterchildren()
-        else:
-            children = []
-        for child in children:
-            tag = getattr(child, "tag", "")
-            if tag.endswith("}p"):
-                from docx.text.paragraph import Paragraph
-
-                yield Paragraph(child, container)
-            elif tag.endswith("}tbl"):
-                from docx.table import Table
-
-                table = Table(child, container)
-                for row in table.rows:
-                    for cell in row.cells:
-                        yield from walk(cell)
-
-    yield from walk(document)
 
 
 def replace_in_paragraph(paragraph, local_start, local_stop, correction):

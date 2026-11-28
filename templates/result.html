@@ -1,4 +1,53 @@
 {% extends "base.html" %}
+{% macro render_paragraph(para) -%}
+<p class="{{ para.style|style_class }}">
+  {%- for chunk in para.chunks -%}
+  {%- if chunk.type == 'text' -%}
+  {{- chunk.value -}}
+  {%- elif chunk.ok -%}
+  {{- chunk.text -}}
+  {%- else -%}
+  <span class="err-wrap" data-start="{{ chunk.start }}" data-stop="{{ chunk.stop }}">
+    <span class="err-word">{{ chunk.text }}</span>
+    <span class="err-popup" role="dialog">
+      <span class="err-title">Варианты:</span>
+      {% for s in chunk.suggestions %}
+      <button type="button" class="btn-sugg" data-correct="{{ s }}">{{ s }}</button>
+      {% else %}
+      <span class="text-muted small">Нет вариантов</span>
+      {% endfor %}
+      <button type="button" class="btn-ignore">✕ Отклонить</button>
+    </span>
+  </span>
+  {%- endif -%}
+  {%- endfor -%}
+</p>
+{%- endmacro %}
+
+{% macro render_document_blocks(blocks, in_table=false) -%}
+{% for block in blocks %}
+  {% if block.type == 'paragraph' %}
+    {% if block.paragraph.visible or in_table %}
+      {{ render_paragraph(block.paragraph) }}
+    {% endif %}
+  {% else %}
+    <div class="document-table-wrap">
+      <table class="document-table">
+        <tbody>
+          {% for row in block.rows %}
+          <tr>
+            {% for cell in row %}
+            <td>{{ render_document_blocks(cell, true) }}</td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endfor %}
+{%- endmacro %}
+
 {% block content %}
 <div class="row">
   <div class="col-12">
@@ -47,34 +96,11 @@
           Кликните по подсвеченному слову, чтобы открыть варианты исправления.
         </p>
         <div class="document-view">
-          {% for para in paragraphs %}
-          <p class="{{ para.style|style_class }}">
-            {%- for chunk in para.chunks -%}
-            {%- if chunk.type == 'text' -%}
-            {{- chunk.value -}}
-            {%- else -%}
-            {%- if chunk.ok -%}
-            {{- chunk.text -}}
-            {%- else -%}
-            <span class="err-wrap" data-start="{{ chunk.start }}" data-stop="{{ chunk.stop }}">
-              <span class="err-word">{{ chunk.text }}</span>
-              <span class="err-popup" role="dialog">
-                <span class="err-title">Варианты:</span>
-                {% for s in chunk.suggestions %}
-                <button type="button" class="btn-sugg" data-correct="{{ s }}">{{ s }}</button>
-                {% else %}
-                <span class="text-muted small">Нет вариантов</span>
-                {% endfor %}
-                <button type="button" class="btn-ignore">✕ Отклонить</button>
-              </span>
-            </span>
-            {%- endif -%}
-            {%- endif -%}
-            {%- endfor -%}
-          </p>
+          {% if paragraphs %}
+          {{ render_document_blocks(document_blocks) }}
           {% else %}
           <p class="text-muted"><em>Документ пуст</em></p>
-          {% endfor %}
+          {% endif %}
         </div>
       </div>
 
