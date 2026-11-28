@@ -36,6 +36,21 @@
 .document-table { width: 100%; border-collapse: collapse; }
 .document-table td { border: 1px solid #555; padding: 0.25em 0.4em; vertical-align: top; }
 .document-table .para { margin-bottom: 0; }
+.document-textbox-group {
+  display: grid;
+  align-items: start;
+  gap: 1em;
+  margin-bottom: 0.4em;
+}
+.document-textbox { min-width: 0; }
+.document-textbox-image { text-align: center; }
+.document-textbox-image img { max-width: 72px; max-height: 72px; object-fit: contain; }
+.document-view .docx-align-left { text-align: left; }
+.document-view .docx-align-center { text-align: center; }
+.document-view .docx-align-right { text-align: right; }
+.document-view .docx-align-justify { text-align: justify; }
+.document-view .docx-bold { font-weight: 700; }
+.document-separator { border: 0; border-top: 1px solid #aaa; opacity: 1; margin: 0.5em 0; }
 
 /* ---------- Error highlight ---------- */
 .err-wrap { position: relative; display: inline; }

@@ -43,7 +43,6 @@ def build_paragraph_chunks(paragraphs, tokens):
     result = []
     ti = 0
     offset = 0
-    has_content = False
     for ptext, style in paragraphs:
         pstart = offset
         pend = offset + len(ptext)
@@ -70,34 +69,90 @@ def build_paragraph_chunks(paragraphs, tokens):
             ti += 1
         if cursor < len(ptext):
             chunks.append({"type": "text", "value": ptext[cursor:]})
-        if ptext.strip():
-            has_content = True
         result.append({
             "style": style,
             "chunks": chunks,
-            "visible": has_content,
+            "has_text": bool(ptext.strip()),
+            "visible": bool(ptext.strip()),
         })
         offset = pend + 1
     return result
 
 
 def build_document_blocks(blocks, paragraphs):
-    result = []
-    for block in blocks:
-        if block["type"] == "paragraph":
-            result.append({
-                "type": "paragraph",
-                "paragraph": paragraphs[block["paragraph_index"]],
-            })
-        else:
-            result.append({
-                "type": "table",
-                "rows": [
-                    [build_document_blocks(cell, paragraphs) for cell in row]
-                    for row in block["rows"]
-                ],
-            })
-    return result
+    def contains_text(blocks):
+        for block in blocks:
+            if block["type"] == "paragraph" and paragraphs[block["paragraph_index"]]["has_text"]:
+                return True
+            if block["type"] == "table" and any(
+                contains_text(cell)
+                for row in block["rows"]
+                for cell in row
+            ):
+                return True
+            if block["type"] == "textbox_group" and any(
+                contains_text(box["blocks"]) for box in block["boxes"]
+            ):
+                return True
+        return False
+
+    def build(blocks, flow_state, preserve_empty=False, in_textbox=False):
+        result = []
+        for block in blocks:
+            if block["type"] == "paragraph":
+                paragraph = dict(paragraphs[block["paragraph_index"]])
+                paragraph["visible"] = (
+                    preserve_empty
+                    or paragraph["has_text"]
+                    or flow_state["has_content"]
+                )
+                if paragraph["has_text"]:
+                    flow_state["has_content"] = True
+                if in_textbox:
+                    paragraph.update({
+                        "alignment": block["alignment"],
+                        "font_size": block["font_size"],
+                        "bold": block["bold"],
+                    })
+                result.append({"type": "paragraph", "paragraph": paragraph})
+            elif block["type"] == "table":
+                if contains_text([block]):
+                    flow_state["has_content"] = True
+                result.append({
+                    "type": "table",
+                    "rows": [
+                        [build(cell, flow_state, preserve_empty=True, in_textbox=in_textbox)
+                         for cell in row]
+                        for row in block["rows"]
+                    ],
+                })
+            elif block["type"] == "textbox_group":
+                widths = [max(1, box["width"]) for box in block["boxes"]]
+                max_width = max(widths, default=1)
+                boxes = []
+                for box, width in zip(block["boxes"], widths):
+                    local_state = {"has_content": False}
+                    boxes.append({
+                        "blocks": build(
+                            box["blocks"],
+                            local_state,
+                            in_textbox=True,
+                        ),
+                        "width_weight": width / max_width,
+                    })
+                result.append({
+                    "type": "textbox_group",
+                    "boxes": boxes,
+                    "columns": " ".join(
+                        f"minmax(0, {box['width_weight']:.3f}fr)" for box in boxes
+                    ) or "minmax(0, 1fr)",
+                    "images": block["images"],
+                })
+            else:
+                result.append({"type": "separator"})
+        return result
+
+    return build(blocks, {"has_content": False})
 
 
 def populate_staff_form(form, value):

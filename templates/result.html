@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% macro render_paragraph(para) -%}
-<p class="{{ para.style|style_class }}">
+<p class="{{ para.style|style_class }}{% if para.alignment %} docx-align-{{ para.alignment }}{% endif %}{% if para.bold %} docx-bold{% endif %}"{% if para.font_size %} style="font-size: {{ para.font_size }}pt"{% endif %}>
   {%- for chunk in para.chunks -%}
   {%- if chunk.type == 'text' -%}
   {{- chunk.value -}}
@@ -24,13 +24,13 @@
 </p>
 {%- endmacro %}
 
-{% macro render_document_blocks(blocks, in_table=false) -%}
+{% macro render_document_blocks(blocks, preserve_empty=false) -%}
 {% for block in blocks %}
   {% if block.type == 'paragraph' %}
-    {% if block.paragraph.visible or in_table %}
+    {% if block.paragraph.visible or preserve_empty %}
       {{ render_paragraph(block.paragraph) }}
     {% endif %}
-  {% else %}
+  {% elif block.type == 'table' %}
     <div class="document-table-wrap">
       <table class="document-table">
         <tbody>
@@ -44,6 +44,26 @@
         </tbody>
       </table>
     </div>
+  {% elif block.type == 'textbox_group' %}
+    <div class="document-textbox-group" style="grid-template-columns: {{ block.columns }};">
+      {% if not block.boxes %}
+        {% for image in block.images %}
+        <div class="document-textbox-image"><img src="{{ image }}" alt=""></div>
+        {% endfor %}
+      {% endif %}
+      {% for box in block.boxes %}
+      <div class="document-textbox">
+        {% if loop.first %}
+          {% for image in block.images %}
+          <div class="document-textbox-image"><img src="{{ image }}" alt=""></div>
+          {% endfor %}
+        {% endif %}
+        {{ render_document_blocks(box.blocks) }}
+      </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <hr class="document-separator">
   {% endif %}
 {% endfor %}
 {%- endmacro %}
