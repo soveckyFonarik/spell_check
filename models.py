@@ -1,4 +1,5 @@
 from flask_sqlalchemy import SQLAlchemy
+from datetime import datetime
 import json
 
 db = SQLAlchemy()
@@ -39,3 +40,19 @@ class Organization(db.Model):
     manager = db.Column(db.String(255))
     created_at = db.Column(db.DateTime)
     updated_at = db.Column(db.DateTime)
+
+class CheckReport(db.Model):
+    """Сохранённый результат проверки документа (для скачивания JSON)."""
+    __tablename__ = "check_reports"
+
+    id = db.Column(db.Integer, primary_key=True)
+    filename = db.Column(db.String(500), nullable=False)
+    time_sec = db.Column(db.Float, default=0.0)
+    report_json = db.Column(db.Text, nullable=False)   # полный отчёт в JSON
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+    def get_report(self) -> dict:
+        try:
+            return json.loads(self.report_json or "{}")
+        except Exception:
+            return {}
