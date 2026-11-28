@@ -42,6 +42,11 @@ def iter_document_blocks(document):
 
     def paragraph_images(element, container):
         for inline in element.iter(qn("wp:inline")):
+            paragraph = inline.getparent()
+            while paragraph is not None and paragraph.tag != qn("w:p"):
+                paragraph = paragraph.getparent()
+            if paragraph is not element:
+                continue
             blip = next((node for node in inline.iter() if node.tag == qn("a:blip")), None)
             if blip is None:
                 continue
@@ -51,6 +56,17 @@ def iter_document_blocks(document):
                 continue
             encoded = base64.b64encode(image.blob).decode("ascii")
             yield f"data:{image.content_type};base64,{encoded}"
+
+    def table_has_borders(table):
+        borders = table._tbl.tblPr.find(qn("w:tblBorders"))
+        if borders is None and table.style is not None:
+            style_properties = table.style._element.find(qn("w:tblPr"))
+            if style_properties is not None:
+                borders = style_properties.find(qn("w:tblBorders"))
+        return borders is not None and any(
+            border.get(qn("w:val"), "single") not in {"none", "nil"}
+            for border in borders
+        )
 
     def walk_blocks(element, container):
         for child in element.iterchildren():
@@ -92,7 +108,11 @@ def iter_document_blocks(document):
                     [list(walk_container(cell)) for cell in row.cells]
                     for row in table.rows
                 ]
-                yield {"type": "table", "rows": rows}
+                yield {
+                    "type": "table",
+                    "rows": rows,
+                    "bordered": table_has_borders(table),
+                }
 
     def walk_container(container):
         element = getattr(container, "_element", None)
@@ -167,6 +187,7 @@ def parse_docx(path: str) -> ParsedDocument:
                     [[add_block(nested) for nested in cell] for cell in row]
                     for row in block["rows"]
                 ],
+                "bordered": block["bordered"],
             }
         if block["type"] == "textbox_group":
             return {

@@ -32,7 +32,7 @@
     {% endif %}
   {% elif block.type == 'table' %}
     <div class="document-table-wrap">
-      <table class="document-table">
+      <table class="document-table{% if block.bordered %} document-table-bordered{% endif %}">
         <tbody>
           {% for row in block.rows %}
           <tr>

@@ -34,7 +34,8 @@
 .document-view .para.h4 { font-size: 1.15em; font-weight: 700; margin-top: 0.6em; }
 .document-table-wrap { max-width: 100%; overflow-x: auto; margin: 0.6em 0; }
 .document-table { width: 100%; border-collapse: collapse; }
-.document-table td { border: 1px solid #555; padding: 0.25em 0.4em; vertical-align: top; }
+.document-table td { padding: 0.25em 0.4em; vertical-align: top; }
+.document-table-bordered td { border: 1px solid #555; }
 .document-table .para { margin-bottom: 0; }
 .document-textbox-group {
   display: grid;

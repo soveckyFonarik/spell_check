@@ -120,6 +120,7 @@ def build_document_blocks(blocks, paragraphs):
                     flow_state["has_content"] = True
                 result.append({
                     "type": "table",
+                    "bordered": block["bordered"],
                     "rows": [
                         [build(cell, flow_state, preserve_empty=True, in_textbox=in_textbox)
                          for cell in row]
