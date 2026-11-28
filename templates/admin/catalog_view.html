@@ -39,6 +39,7 @@
             <td>
                 <form method="post" action="{{ url_for('catalog_value_delete', value_id=v.id) }}"
                     onsubmit="return confirm('Удалить значение?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button class="btn btn-sm btn-outline-danger">Удалить</button>
                 </form>
             </td>
