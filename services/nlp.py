@@ -1,7 +1,9 @@
 """
 NLP-ядро: Natasha + pymorphy3 + pyspellchecker (только для подсказок).
 """
-from typing import List, Dict, Set
+from typing import List, Dict, Set, Tuple
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
 import re
 import unicodedata
 import time
@@ -23,6 +25,66 @@ _ner_tagger = NewsNERTagger(_embedding)
 _spell_ru = SpellChecker(language="ru")
 
 _w_ok_cache: Dict[str, bool] = {}
+_TERM_WORD_PATTERN = re.compile(r"[а-яёa-z0-9]+", re.IGNORECASE)
+
+
+def _parse_official_terms(raw_terms: str) -> List[str]:
+    terms = []
+    section = ""
+    comma_separated_sections = (
+        "Official Abbreviations",
+        "Settlements",
+        "Cities",
+        "Regions",
+    )
+    split_commas = False
+
+    for raw_line in raw_terms.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if not re.search(r"[А-Яа-яЁё]", line):
+            section = line
+            split_commas = section.startswith(comma_separated_sections)
+            continue
+
+        entries = line.split(",") if split_commas else [line]
+        for entry in entries:
+            term = entry.strip()
+            if not term:
+                continue
+            if section.startswith("Institutions") and term.startswith("«") and terms:
+                terms[-1] = f"{terms[-1]} {term}"
+            else:
+                terms.append(term)
+
+    return list(dict.fromkeys(terms))
+
+
+def _load_official_terms() -> List[str]:
+    terms_path = (
+        Path(__file__).resolve().parents[1]
+        / "data_source"
+        / "кейс хантатон"
+        / "terms.py"
+    )
+    spec = spec_from_file_location("spell_check_official_terms", terms_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Unable to load official terms from {terms_path}")
+
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    raw_terms = getattr(module, "TERMS", None)
+    if not isinstance(raw_terms, str):
+        raise TypeError(f"TERMS must be a string in {terms_path}")
+
+    terms = _parse_official_terms(raw_terms)
+    if not terms:
+        raise ValueError(f"No official terms found in {terms_path}")
+    return terms
+
+
+_OFFICIAL_TERMS = _load_official_terms()
 
 _ABBREVS: Set[str] = {
     "доб", "ул", "г", "п", "с", "д", "кв", "оф", "стр", "корп", "пом",
@@ -40,11 +102,13 @@ class EntityDicts:
         self.fio_surnames: Dict[str, List[str]] = {}
         self.toponym_tokens: Dict[str, List[str]] = {}
         self.org_tokens: Dict[str, List[str]] = {}
+        self.official_terms: Set[str] = set()
         self.protected_words: Set[str] = set()
 
     def clear(self):
         self.fio.clear(); self.toponyms.clear(); self.organizations.clear()
         self.fio_surnames.clear(); self.toponym_tokens.clear(); self.org_tokens.clear()
+        self.official_terms.clear()
         self.protected_words.clear()
 
 
@@ -81,6 +145,68 @@ def _all_forms(word: str) -> Set[str]:
     return forms
 
 
+def _official_word_distance_at_most(actual: str, expected: str) -> bool:
+    limit = 1 if max(len(actual), len(expected)) < 8 else 2
+    if abs(len(actual) - len(expected)) > limit:
+        return False
+
+    previous_previous = None
+    previous = list(range(len(expected) + 1))
+    for row, actual_char in enumerate(actual, 1):
+        current = [row] + [limit + 1] * len(expected)
+        for column, expected_char in enumerate(expected, 1):
+            current[column] = min(
+                previous[column] + 1,
+                current[column - 1] + 1,
+                previous[column - 1] + (actual_char != expected_char),
+            )
+            if (
+                previous_previous is not None
+                and row > 1
+                and column > 1
+                and actual_char == expected[column - 2]
+                and actual[row - 2] == expected_char
+            ):
+                current[column] = min(
+                    current[column],
+                    previous_previous[column - 2] + 1,
+                )
+        if min(current) > limit:
+            return False
+        previous_previous, previous = previous, current
+    return previous[-1] <= limit
+
+
+def _official_phrase_words(phrase: str) -> Tuple[str, ...]:
+    return tuple(
+        _normalize(match.group())
+        for match in _TERM_WORD_PATTERN.finditer(phrase)
+    )
+
+
+_OFFICIAL_PHRASES_BY_LENGTH: Dict[int, List[Tuple[str, Tuple[str, ...]]]] = {}
+for _term in _OFFICIAL_TERMS:
+    _term_words = _official_phrase_words(_term)
+    if len(_term_words) > 1:
+        _OFFICIAL_PHRASES_BY_LENGTH.setdefault(len(_term_words), []).append(
+            (_term, _term_words)
+        )
+
+_EXACT_OFFICIAL_PHRASES_BY_LENGTH: Dict[int, Set[Tuple[str, ...]]] = {
+    length: {words for _, words in phrases}
+    for length, phrases in _OFFICIAL_PHRASES_BY_LENGTH.items()
+}
+_OFFICIAL_PHRASE_ANCHORS_BY_LENGTH: Dict[
+    int, Dict[str, List[Tuple[str, Tuple[str, ...]]]]
+] = {}
+for _length, _phrases in _OFFICIAL_PHRASES_BY_LENGTH.items():
+    anchors: Dict[str, List[Tuple[str, Tuple[str, ...]]]] = {}
+    for _phrase, _words in _phrases:
+        for _word in set(_words):
+            anchors.setdefault(_word, []).append((_phrase, _words))
+    _OFFICIAL_PHRASE_ANCHORS_BY_LENGTH[_length] = anchors
+
+
 def _inflected_forms(name: str) -> Set[str]:
     m = re.match(r"^(.*?)([\w\-]+)$", name)
     if not m:
@@ -95,8 +221,20 @@ def _inflected_forms(name: str) -> Set[str]:
     return forms
 
 
+def _install_official_terms():
+    for term in _OFFICIAL_TERMS:
+        DICTS.official_terms.add(_normalize(term))
+        for word in re.findall(r"[а-яёa-z0-9]+", term.lower()):
+            DICTS.protected_words.update(_all_forms(word))
+
+
+_install_official_terms()
+_spell_ru.word_frequency.load_words(DICTS.protected_words)
+
+
 def build_dicts(fio_rows, toponym_rows, org_rows):
     DICTS.clear()
+    _install_official_terms()
 
     for row in fio_rows:
         rid, name, short, params = row
@@ -221,6 +359,91 @@ def _match_in_text(text: str, keys: Dict[str, dict], etype: str, found: List[dic
         })
 
 
+def _find_official_phrase_errors(text: str) -> List[dict]:
+    text_words = list(_TERM_WORD_PATTERN.finditer(text))
+    normalized_words = [_normalize(match.group()) for match in text_words]
+    exact_spans = set()
+
+    for start in range(len(text_words)):
+        for length, exact_phrases in _EXACT_OFFICIAL_PHRASES_BY_LENGTH.items():
+            end = start + length
+            if end > len(text_words):
+                continue
+            char_start = text_words[start].start()
+            char_stop = text_words[end - 1].end()
+            if "\n" in text[char_start:char_stop]:
+                continue
+            if tuple(normalized_words[start:end]) in exact_phrases:
+                exact_spans.add((start, end))
+
+    errors_by_span: Dict[Tuple[int, int], dict] = {}
+    for start in range(len(text_words)):
+        for length in _OFFICIAL_PHRASES_BY_LENGTH:
+            end = start + length
+            if end > len(text_words):
+                continue
+            if (start, end) in exact_spans:
+                continue
+            if any(
+                exact_start < end and start < exact_end
+                for exact_start, exact_end in exact_spans
+            ):
+                continue
+
+            char_start = text_words[start].start()
+            char_stop = text_words[end - 1].end()
+            if "\n" in text[char_start:char_stop]:
+                continue
+
+            phrase_words = tuple(normalized_words[start:end])
+            candidates = {}
+            for word in phrase_words:
+                for candidate in _OFFICIAL_PHRASE_ANCHORS_BY_LENGTH[length].get(word, ()):
+                    candidates[candidate] = None
+
+            for term, term_words in candidates:
+                differing_indexes = [
+                    index
+                    for index, (actual, expected) in enumerate(zip(phrase_words, term_words))
+                    if actual != expected
+                ]
+                if len(differing_indexes) != 1:
+                    continue
+
+                differing_index = differing_indexes[0]
+                actual = phrase_words[differing_index]
+                expected = term_words[differing_index]
+                if len(actual) < 3 or len(expected) < 3:
+                    continue
+                if not _official_word_distance_at_most(actual, expected):
+                    continue
+
+                span = (char_start, char_stop)
+                error = errors_by_span.setdefault(span, {
+                    "word": text[char_start:char_stop],
+                    "position": char_start,
+                    "stop": char_stop,
+                    "suggestions": [],
+                })
+                if term not in error["suggestions"]:
+                    error["suggestions"].append(term)
+
+    errors = sorted(
+        errors_by_span.values(),
+        key=lambda error: (error["position"], -(error["stop"] - error["position"])),
+    )
+    selected = []
+    for error in errors:
+        if any(
+            error["position"] < existing["stop"]
+            and existing["position"] < error["stop"]
+            for existing in selected
+        ):
+            continue
+        selected.append(error)
+    return selected
+
+
 def find_entities_in_text(text: str) -> List[dict]:
     found: List[dict] = []
     _match_in_text(text, DICTS.organizations, "org", found)
@@ -275,6 +498,7 @@ def _merge_entities(dict_entities: List[dict], ner_entities: List[dict]) -> List
 def check_text(text: str) -> dict:
     start_time = time.time()
     tokens = tokenize(text)
+    phrase_errors = _find_official_phrase_errors(text)
 
     dict_entities = find_entities_in_text(text)
     ner_entities = find_named_entities(text)
@@ -286,8 +510,40 @@ def check_text(text: str) -> dict:
 
     token_results = []
     misspelled = []
+    phrase_index = 0
+    emitted_phrases = set()
 
     for tok in tokens:
+        while (
+            phrase_index < len(phrase_errors)
+            and phrase_errors[phrase_index]["stop"] <= tok.start
+        ):
+            phrase_index += 1
+        if phrase_index < len(phrase_errors):
+            phrase_error = phrase_errors[phrase_index]
+            if tok.start < phrase_error["stop"] and tok.stop > phrase_error["position"]:
+                span = (phrase_error["position"], phrase_error["stop"])
+                if span not in emitted_phrases:
+                    phrase_text = phrase_error["word"]
+                    suggestions = phrase_error["suggestions"][:5]
+                    token_results.append({
+                        "text": phrase_text,
+                        "lemma": _normalize(phrase_text),
+                        "pos": "PHRASE",
+                        "ok": False,
+                        "start": phrase_error["position"],
+                        "stop": phrase_error["stop"],
+                        "suggestions": suggestions,
+                    })
+                    misspelled.append({
+                        "word": phrase_text,
+                        "position": phrase_error["position"],
+                        "stop": phrase_error["stop"],
+                        "suggestions": suggestions,
+                    })
+                    emitted_phrases.add(span)
+                continue
+
         word = tok.text
         suggestions = []
         if all(i in protected for i in range(tok.start, tok.stop)):

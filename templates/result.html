@@ -7,9 +7,7 @@
   {%- elif chunk.ok -%}
   {{- chunk.text -}}
   {%- else -%}
-  <span class="err-wrap" data-start="{{ chunk.start }}" data-stop="{{ chunk.stop }}">
-    <span class="err-word">{{ chunk.text }}</span>
-    <span class="err-popup" role="dialog">
+  <span class="err-wrap" data-start="{{ chunk.start }}" data-stop="{{ chunk.stop }}"><span class="err-word">{{ chunk.text }}</span><span class="err-popup" role="dialog">
       <span class="err-title">Варианты:</span>
       {% for s in chunk.suggestions %}
       <button type="button" class="btn-sugg" data-correct="{{ s }}">{{ s }}</button>
@@ -17,8 +15,7 @@
       <span class="text-muted small">Нет вариантов</span>
       {% endfor %}
       <button type="button" class="btn-ignore">✕ Отклонить</button>
-    </span>
-  </span>
+  </span></span>
   {%- endif -%}
   {%- endfor -%}
 </p>

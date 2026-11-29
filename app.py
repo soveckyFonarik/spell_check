@@ -83,20 +83,21 @@ def build_paragraph_chunks(paragraphs, tokens):
 
 
 def build_document_blocks(blocks, paragraphs):
-    def contains_text(blocks):
+    def contains_content(blocks):
         for block in blocks:
             if block["type"] == "paragraph" and paragraphs[block["paragraph_index"]]["has_text"]:
                 return True
             if block["type"] == "table" and any(
-                contains_text(cell)
+                contains_content(cell)
                 for row in block["rows"]
                 for cell in row
             ):
                 return True
-            if block["type"] == "textbox_group" and any(
-                contains_text(box["blocks"]) for box in block["boxes"]
-            ):
-                return True
+            if block["type"] == "textbox_group":
+                if block["images"] or any(
+                    contains_content(box["blocks"]) for box in block["boxes"]
+                ):
+                    return True
         return False
 
     def build(blocks, flow_state, preserve_empty=False, in_textbox=False):
@@ -119,8 +120,9 @@ def build_document_blocks(blocks, paragraphs):
                     })
                 result.append({"type": "paragraph", "paragraph": paragraph})
             elif block["type"] == "table":
-                if contains_text([block]):
-                    flow_state["has_content"] = True
+                if not contains_content([block]):
+                    continue
+                flow_state["has_content"] = True
                 result.append({
                     "type": "table",
                     "bordered": block["bordered"],
