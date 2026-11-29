@@ -51,7 +51,7 @@
 .document-view .docx-align-right { text-align: right; }
 .document-view .docx-align-justify { text-align: justify; }
 .document-view .docx-bold { font-weight: 700; }
-.document-separator { border: 0; border-top: 1px solid #aaa; opacity: 1; margin: 0.5em 0; }
+.document-view .para.docx-salutation { white-space: nowrap; }
 
 /* ---------- Error highlight ---------- */
 .err-wrap { position: relative; display: inline; }

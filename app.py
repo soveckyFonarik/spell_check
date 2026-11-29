@@ -2,6 +2,7 @@ import os
 import json
 from io import BytesIO
 from datetime import date, datetime
+from threading import Lock
 
 from flask import Response, Flask, render_template, request, redirect, url_for, flash, send_file
 from werkzeug.utils import secure_filename
@@ -26,7 +27,8 @@ db.init_app(app)
 csrf = CSRFProtect(app)   # ✅ инициализация CSRF
 
 ALLOWED_EXT = {"docx"}
-_executor_periods_migrated = False
+_database_initialized = False
+_database_init_lock = Lock()
 
 
 def allowed_file(name: str) -> bool:
@@ -74,6 +76,7 @@ def build_paragraph_chunks(paragraphs, tokens):
             "chunks": chunks,
             "has_text": bool(ptext.strip()),
             "visible": bool(ptext.strip()),
+            "salutation": ptext.lstrip().startswith("Уважаемые коллеги из"),
         })
         offset = pend + 1
     return result
@@ -254,12 +257,17 @@ def style_class(style_name: str) -> str:
 
 @app.before_request
 def _ensure_db():
-    global _executor_periods_migrated
-    with app.app_context():
-        db.create_all()
-        if not _executor_periods_migrated:
+    global _database_initialized
+    if _database_initialized:
+        return
+
+    with _database_init_lock:
+        if _database_initialized:
+            return
+        with app.app_context():
+            db.create_all()
             migrate_legacy_executor_periods()
-            _executor_periods_migrated = True
+        _database_initialized = True
 
 
 # ---------- Основные роуты ----------

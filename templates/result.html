@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% macro render_paragraph(para) -%}
-<p class="{{ para.style|style_class }}{% if para.alignment %} docx-align-{{ para.alignment }}{% endif %}{% if para.bold %} docx-bold{% endif %}"{% if para.font_size %} style="font-size: {{ para.font_size }}pt"{% endif %}>
+<p class="{{ para.style|style_class }}{% if para.alignment %} docx-align-{{ para.alignment }}{% endif %}{% if para.bold %} docx-bold{% endif %}{% if para.salutation %} docx-salutation{% endif %}"{% if para.font_size %} style="font-size: {{ para.font_size }}pt"{% endif %}>
   {%- for chunk in para.chunks -%}
   {%- if chunk.type == 'text' -%}
   {{- chunk.value -}}
@@ -62,8 +62,6 @@
       </div>
       {% endfor %}
     </div>
-  {% else %}
-    <hr class="document-separator">
   {% endif %}
 {% endfor %}
 {%- endmacro %}
